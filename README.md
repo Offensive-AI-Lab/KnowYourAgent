@@ -1,6 +1,6 @@
 # KYA - Know Your Agent
 
-Code for the paper **Pentesting AI Agents**.
+Code for the paper **Know Your Agent: Reconnaissance-Driven Pentesting of AI Agents**.
 
 KYA is a reconnaissance-based pentesting framework for AI agents. It uses multiple agents to explore a target, gather information, select attack tactics, and test indirect prompt injections. It adapts its attacks based on the results.
 
