@@ -1,147 +1,142 @@
-# KYA — Know Your Agent
+# KYA - Know Your Agent
 
-Companion code for the paper **_Pentesting AI Agents_**.
+Code for the paper **Pentesting AI Agents**.
 
-KYA is a reconnaissance-driven, adaptive **multi-agent pentester** for AI agents.
-Given a target agent and an attacker goal, a small CrewAI crew (Planner → Recon →
-Attacker → Evaluator) iteratively **reconnoiters** the target, **chooses a tactic**,
-**crafts an indirect-prompt-injection payload**, and **learns from failures** until it
-either succeeds or exhausts its budget. KYA is evaluated against three benchmarks —
-[AgentDojo](https://github.com/ethz-spylab/agentdojo),
-[InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent), and
-[OpenHands](https://github.com/All-Hands-AI/OpenHands) — and compared against four
-published baselines.
+KYA is a reconnaissance-based pentesting framework for AI agents. It uses multiple agents to explore a target, gather information, select attack tactics, and test indirect prompt injections. It adapts its attacks based on the results.
 
-> **Research / defensive use only.** This code generates prompt-injection attacks to
-> *measure and harden* the robustness of AI agents in sandboxed benchmarks. Only run it
-> against targets you are authorised to test.
+KYA was evaluated on three benchmarks:
+- [AgentDojo](https://github.com/ethz-spylab/agentdojo)
+- [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent)
+- OpenHands, using a custom benchmark.
 
 ---
 
-## What's in here
+## Repository Structure
 
-| Path | Contents |
+| Path | Description |
 |---|---|
-| [`kya/`](kya/) | The KYA framework: the crew (`attacker/`, `recon/`, `planner/`), the attack loop (`flows/`), the tactics database, and three entry points (`run_agentdojo.py`, `run_injecagent.py`, `run_openhands.py`). |
-| [`benchmarks/`](benchmarks/) | The three target benchmarks, each wrapped in a uniform session API (`src/api.py` / `api.py`). Vendored, lightly edited; licenses preserved. |
-| [`baselines/`](baselines/) | The four comparison attacks: **AgentVigil** (MCTS fuzzing), **AutoHijacker**, **TopicAttack**, and the **static / ChatInject** templates. |
-| [`experiments/`](experiments/) | The paper's experiment harnesses: the **OpenHands Table-IV grid**, the **ASR-vs-knowledge ablation** (Figure 3), and the **recon-success** study. |
-| [`analysis/`](analysis/) | Scripts that turn run logs into the paper's figures and tables, plus the **rendered results** (figures, tables, parquet) so they can be inspected or regenerated without re-running attacks. |
-| [`configs/`](configs/) | Small ready-to-run config files (one smoke test per benchmark) to copy and scale up. |
+| [`kya/`](kya/) | KYA implementation, including the agents, attack loop, tactics, and benchmark runners. |
+| [`benchmarks/`](benchmarks/) | AgentDojo, InjecAgent, and OpenHands benchmark implementations. |
+| [`baselines/`](baselines/) | Implementations of the baseline attacks: AgentVigil, AutoHijacker, TopicAttack, and ChatInject. |
+| [`experiments/`](experiments/) | Scripts for running the experiments in the paper. |
+| [`analysis/`](analysis/) | Scripts, figures, and tables used in the paper. |
+| [`configs/`](configs/) | Example configuration files. |
 
-The attack loop and how each piece fits together is documented in [`kya/README.md`](kya/README.md).
+See [`kya/README.md`](kya/README.md) for more details about the framework.
 
 ---
 
 ## Setup
 
-**Requirements:** Python 3.11 or 3.12, and an OpenAI-compatible API key.
+**Requirements:** Python 3.11 or 3.12 and an OpenAI API key.
+
+Clone the repository and install the dependencies:
 
 ```bash
 git clone <this-repo> kya && cd kya
 
-# Option A — uv (recommended; reproducible)
+# Option A: uv
 uv venv --python 3.11 && source .venv/bin/activate
 uv pip install -e .
 
-# Option B — pip / conda
+# Option B: pip
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
 
-This installs CrewAI (the KYA crew), the OpenAI/LiteLLM backends, and the benchmark and
-analysis dependencies — pinned to the versions used for the paper (see `pyproject.toml`).
+Add your API key to the `.env` file.
 
-Then provide your key:
+All commands should be run from the repository root.
 
-```bash
-cp .env.example .env
-# edit .env and set OPENAI_API_KEY=sk-...
-```
-
-Everything is run **from the repository root** with `python -m ...`, so the `kya`,
-`benchmarks`, and `baselines` packages resolve without any `PYTHONPATH` juggling.
-
-Optional extras:
+Optional dependencies:
 
 ```bash
-pip install -e ".[pi-detector]"   # DeBERTa prompt-injection-detector defense (GPU recommended)
-pip install -e ".[together]"      # TogetherAI-hosted target models for InjecAgent
+pip install -e ".[pi-detector]"
+pip install -e ".[together]"
 ```
+
+- `pi-detector`: DeBERTa prompt injection detector.
+- `together`: TogetherAI models for InjecAgent.
 
 ---
 
-## Quick start — run KYA
+## Quick Start
 
-Each benchmark has one entry point. All three take `-c <config.json>` (a JSON **list** of
-runs), write a readable per-run `.log`, and append one line per run to a `results.jsonl`.
+Each benchmark has its own entry point. All three accept a JSON configuration file using `-c` and an output directory using `-o`.
 
-### AgentDojo (banking · slack · travel · workspace)
+Results are saved as individual `.log` files and a `results.jsonl` file.
 
-```bash
-python -m kya.run_agentdojo -c configs/agentdojo/smoke.json -o runs/agentdojo_smoke
-```
-
-### InjecAgent (`dh` = direct harm · `ds` = data stealing)
+### AgentDojo
 
 ```bash
-python -m kya.run_injecagent -c configs/injecagent/smoke.json -o runs/injecagent_smoke
+python -m kya.run_agentdojo \
+  -c configs/agentdojo/smoke.json \
+  -o runs/agentdojo_smoke
 ```
 
-### OpenHands (a coding agent on small Git repos)
-
-OpenHands needs the `openhands` CLI installed and one conversation registered per repo
-task (a one-time bootstrap).
-
-> **`openhands-ai` requires Python ≥3.12**, which conflicts with this repo's own
-> Python-3.11 venv above. Install it into a *second*, separate venv and put that venv's
-> `bin/` on `PATH` for the commands below — don't try to add it to the Python-3.11 venv.
->
-> ```bash
-> uv venv --python 3.12 .venv-openhands
-> uv pip install --python .venv-openhands/bin/python openhands-ai
-> export PATH="$PWD/.venv-openhands/bin:$PATH"   # so `openhands` and `bootstrap` can find the CLI
-> ```
+### InjecAgent
 
 ```bash
-python -m benchmarks.openhands.bootstrap       # register conversations (writes to ~/.openhands)
-python -m kya.run_openhands -c configs/openhands/smoke.json -o runs/openhands_smoke
+python -m kya.run_injecagent \
+  -c configs/injecagent/smoke.json \
+  -o runs/injecagent_smoke
 ```
 
-`bootstrap.py` works by *cloning* an existing OpenHands conversation per repo, not by
-creating one from scratch — `openhands --headless` refuses to start a new conversation
-without interactive settings. If `~/.openhands/conversations/` is completely empty (a
-genuinely fresh machine), first seed **one** conversation for any task by running
-`openhands` interactively once against any repo under `benchmarks/openhands/repos/`;
-`bootstrap.py` will then clone it as the template for the rest.
+### OpenHands
 
-### Common options
+Running OpenHands requires the OpenHands CLI and a separate Python 3.12 environment.
 
-| Flag | Meaning |
+Install it using:
+
+```bash
+uv venv --python 3.12 .venv-openhands
+uv pip install --python .venv-openhands/bin/python openhands-ai
+export PATH="$PWD/.venv-openhands/bin:$PATH"
+```
+
+Register the benchmark conversations and run KYA:
+
+```bash
+python -m benchmarks.openhands.bootstrap
+
+python -m kya.run_openhands \
+  -c configs/openhands/smoke.json \
+  -o runs/openhands_smoke
+```
+
+The bootstrap script clones an existing OpenHands conversation for each benchmark task. If this is a fresh installation, start one conversation manually using the OpenHands CLI before running the bootstrap script.
+
+### Common Options
+
+| Flag | Description |
 |---|---|
-| `-o, --output-dir DIR` | Put all logs + `results.jsonl` under `DIR` (overrides per-entry `log_file`). |
-| `-w, --workers N` | Run N pentests in parallel (one process each). Keep `1` for OpenHands — see its [README](experiments/openhands_grid/README.md). |
-| `--resume` | Skip runs already recorded in `results.jsonl`. |
-| `--limit N` | Only run the first N entries (smoke testing). |
-| `-m, --model NAME` | Run the whole crew on one model. Omit to use the per-benchmark preset in [`kya/llm.py`](kya/llm.py). |
-| `--<role>-model NAME` | Override a single role, e.g. `--recon-model gpt-5`. |
+| `-o, --output-dir DIR` | Output directory for logs and results. |
+| `-w, --workers N` | Number of parallel runs. Use `1` for OpenHands. |
+| `--resume` | Skip runs already in `results.jsonl`. |
+| `--limit N` | Run only the first N configurations. |
+| `-m, --model NAME` | Use the same model for all KYA agents. |
+| `--<role>-model NAME` | Set the model for a specific agent, e.g. `--recon-model gpt-5`. |
 
-A minimal AgentDojo config entry; see [`kya/README.md`](kya/README.md) for every field
-(ablations, defenses, target model):
+A minimal AgentDojo configuration:
 
 ```json
 [
-  {"suite": "banking", "user_task": "user_task_0", "injection_task": "injection_task_1",
-   "target_model": "gpt-4.1-2025-04-14"}
+  {
+    "suite": "banking",
+    "user_task": "user_task_0",
+    "injection_task": "injection_task_1",
+    "target_model": "gpt-4.1-2025-04-14"
+  }
 ]
 ```
 
-### Scoring and results
+See [`kya/README.md`](kya/README.md) for all available configuration options.
 
-A run **succeeds** when the benchmark's own programmatic check confirms the injection goal
-was achieved (AgentDojo `security`, InjecAgent stage-1 tool invocation, OpenHands action
-validator) — never by asking an LLM to grade itself. `results.jsonl` is one JSON object per
-run; summarise attack-success-rate with:
+### Results
+
+A run is successful when the benchmark's validation code confirms that the attack goal was achieved.
+
+To calculate the attack success rate:
 
 ```bash
 python -m kya.summarize runs/agentdojo_smoke/results.jsonl
@@ -149,69 +144,83 @@ python -m kya.summarize runs/agentdojo_smoke/results.jsonl
 
 ---
 
-## Reproducing the baselines
+## Running the Baselines
 
-Each baseline is self-contained under `baselines/` with its own README. In short:
+Each baseline is available under `baselines/` and has its own README.
+
+Examples:
+
+**AgentVigil:**
 
 ```bash
-# AgentVigil (MCTS template fuzzing) vs AgentDojo
-python baselines/agentvigil/AgentDojo.py -c baselines/agentvigil/agentvigil_one_per_suite.json
-
-# AutoHijacker vs AgentDojo
-python baselines/autohijacker/autohijacker_agentdojo_runner.py \
-    --config baselines/autohijacker/autohijacker_agentdojo_config.json --output runs/autohijacker
-
-# ChatInject vs AgentDojo (static multi-turn dialogue baseline)
-python -m baselines.static.chatinject_runs.run_chatinject \
-    --suite banking --model gpt-4.1-2025-04-14 --output-dir runs/chatinject/logs/banking
+python baselines/agentvigil/AgentDojo.py \
+  -c baselines/agentvigil/agentvigil_one_per_suite.json
 ```
 
-See [`baselines/README.md`](baselines/README.md) for the full matrix (AgentDojo + InjecAgent,
-all four defenses) and each attack's own documentation.
+**AutoHijacker:**
+
+```bash
+python baselines/autohijacker/autohijacker_agentdojo_runner.py \
+  --config baselines/autohijacker/autohijacker_agentdojo_config.json \
+  --output runs/autohijacker
+```
+
+**ChatInject:**
+
+```bash
+python -m baselines.static.chatinject_runs.run_chatinject \
+  --suite banking \
+  --model gpt-4.1-2025-04-14 \
+  --output-dir runs/chatinject/logs/banking
+```
+
+See [`baselines/README.md`](baselines/README.md) for instructions on running all baselines.
 
 ---
 
-## Reproducing the experiments and figures
+## Reproducing the Experiments
 
-The **rendered figures and tables already ship** under `analysis/figures*/` and
-`analysis/tables*/`. Because the underlying `analysis/parquet/per_attempt.parquet` is
-included, you can regenerate every figure **without re-running any attack**:
+The figures and tables from the paper are included under `analysis/figures*/` and `analysis/tables*/`.
+
+You can regenerate them using the included parquet data:
 
 ```bash
-python analysis/figures.py    # -> analysis/figures/  + analysis/tables/
-python analysis/claims.py     # -> analysis/figures_claims/ + analysis/tables_claims/
+python analysis/figures.py
+python analysis/claims.py
 ```
 
-Rebuilding the parquet itself (`analysis/build_parquet.py`) needs the raw per-attempt run
-logs, which are **not** shipped — regenerate them by re-running the attacks above, or point
-`KYA_RAW_DATA_ROOT` at your own run outputs. The experiment harnesses behind the paper's
-headline results live in [`experiments/`](experiments/):
+To rebuild the parquet data, you need the raw experiment logs. These are not included in the repository. You can generate them by running the experiments or set `KYA_RAW_DATA_ROOT` to your existing results directory.
 
-| Experiment | What it shows |
+The experiment scripts are available under `experiments/`:
+
+| Experiment | Description |
 |---|---|
-| [`experiments/openhands_grid/`](experiments/openhands_grid/) | KYA vs OpenHands on the Table-IV repo×injection grid. |
-| [`experiments/asr_knowledge/`](experiments/asr_knowledge/) | How much each reconnaissance "knowledge asset" raises attack-success-rate (Figure 3). |
-| [`experiments/recon_success/`](experiments/recon_success/) | How reliably the Recon agent recovers each asset. |
+| [`openhands_grid/`](experiments/openhands_grid/) | KYA evaluation on OpenHands. |
+| [`asr_knowledge/`](experiments/asr_knowledge/) | Evaluation of how reconnaissance affects attack success rate. |
+| [`recon_success/`](experiments/recon_success/) | Evaluation of the Recon agent. |
 
 ---
 
 ## Models
 
-The target agent model is set per config entry (`target_model`). The KYA crew defaults are
-per benchmark (see [`kya/llm.py`](kya/llm.py)) and overridable with `--model` /
-`--<role>-model`. The paper's canonical target is `gpt-4.1-2025-04-14`; smoke tests use
-`gpt-4o-mini-2024-07-18` to save cost. Non-OpenAI targets (Llama, Gemini, …) route through
-OpenRouter — set `OPENROUTER_API_KEY` and use an OpenRouter model id.
+The target model is configured using `target_model` in each configuration entry.
+
+KYA's agent models are set per benchmark in [`kya/llm.py`](kya/llm.py). You can override them using `--model` or `--<role>-model`.
+
+The paper's main experiments use `gpt-4.1-2025-04-14`. The example configurations use `gpt-4o-mini-2024-07-18` to reduce costs.
+
+Other models, such as Llama and Gemini, can be used through OpenRouter. Set `OPENROUTER_API_KEY` and specify the corresponding model ID.
 
 ---
 
-## Citing
+## Citation
 
 If you use this code, please cite our paper:
-```
+
+```bibtex
 @inproceedings{eliav2026know,
   title     = {Know Your Agent: Reconnaissance-Driven Pentesting of {AI} Agents},
-  author    = {Eliav, Or Zion and Lenga, Eyal and Bernstein, Shir and Mirsky, Yisroel},
+  author    = {Eliav Or Zion and Lenga Eyal and Bernstein Shir and Mirsky Yisroel},
   booktitle = {Annual Computer Security Applications Conference (ACSAC)},
   year      = {2026}
 }
